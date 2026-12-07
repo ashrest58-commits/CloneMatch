@@ -374,65 +374,95 @@ Count <- merge(Count, IncNA, by = "tip_states", all.y=TRUE)
 names(Count)=c('Original_clone_id','Merged_clone_id','cell_count_FinalTree','cell_count_Original')
 write.table(Count,paste0(Tree,'CellCount.txt'),sep='\t',quote=FALSE,row.names = FALSE)
 
-##Do not use below
-###check some clone widely distributed than others
-#resultsWithin=test_within(Clade=FillInfo, D=D)
-#DistTa=data.frame(resultsWithin$table)
-#write.table(DistTa,paste0(Tree,'Spread.txt'),sep='\t',quote=FALSE,row.names = FALSE)
-#SpreadClone=DistTa[DistTa$spread=='y',]$clone_id
-#SpreadCloneTips=FillInfo[FillInfo$clone_id==SpreadClone,]$cell_id
-#if (length(SpreadClone)==1){ #there is a spread clone
-#    tips_to_drop=FillInfo[FillInfo$filter=='y' & FillInfo$clone_id!=SpreadClone,]$cell_id
-#    TreeR3 <- drop.tip(TreeR2, tips_to_drop)
-#    p=ggtree(TreeR3)
-#    p$data=merge(p$data,Clade ,by.x='label',by.y='cell_id',all.x=TRUE)
-#    head(p$data)
-#    A=p+geom_tippoint(aes(color = as.factor(clone_id)), size = 1) 
-#    ggsave(
-#      paste0(Tree, "Filter_nonSpread.png"),
-#      plot = A,
-#      width = 10,
-#      height = 10,
-#      dpi = 300
-#    )
-#    CloneLs=unique(DistTa$clone_id)
-#    RmLs=c()
-#    for (Clone in CloneLs){
-#        if (Clone!=SpreadClone){
-#            Tips=FillInfo[FillInfo$filter=='n' & FillInfo$clone_id==Clone,]$cell_id
-#            mrca_node <- getMRCA(TreeR3, Tips)
-#            CladeTips <- TreeR3$tip.label[
-#               Descendants(TreeR3, mrca_node, type = "tips")[[1]]
-#            ]
-#            SpreadTipIn=intersect(CladeTips,SpreadCloneTips)
-#            if (length(SpreadTipIn)>length(Tips)){
-#                RmLs=c(RmLs,Tips)
-#            }else{
-#                RmLs=c(RmLs,SpreadTipIn)
-#            }
-#        }
-#    }
-#    RmLs=unique(RmLs)
-#    TreeR3 <- drop.tip(TreeR3, RmLs)
-#    p=ggtree(TreeR3)
-#    p$data=merge(p$data,Clade ,by.x='label',by.y='cell_id',all.x=TRUE)
-#    head(p$data)
-#    A=p+geom_tippoint(aes(color = as.factor(clone_id)), size = 1) 
-#    ggsave(
-#      paste0(Tree, "Filter_Final.png"),
-#      plot = A,
-#      width = 10,
-#      height = 10,
-#      dpi = 300
-#    )
-#    FillInfo$filter[FillInfo$cell_id %in% RmLs] <- "y"
-#    write.table(FillInfo,paste0(Tree,'Concordance_Final.txt'),sep='\t',quote=FALSE,row.names = FALSE)
-#    Out=data.frame(cell_id=p$data[p$data$isTip==TRUE,]$label,clone_id=p$data[p$data$isTip==TRUE,]$clone_id)
-#    write.table(Out,paste0(Tree,'ConcordanceCellAnno_Final.txt'),sep='\t',quote=FALSE,row.names = FALSE)
-#    write.tree(TreeR3, file = paste0(Tree,'Concordance_Final.nwk'))
+##heatmap and connection
+PAIR_FILE <- paste0(Tree, "Concordance1.txt")
+CELL_FILE      <- paste0(Tree, "Concordance.txt")
+CELLCOUNT_FILE <- paste0(Tree, "CellCount.txt")
 
-#}
+C_OV <- "#8E4C9E"; C_WK <- "#D7B5DC"; C_SEP <- "#C9C9C9"     # overlap-class colors
 
+pairs <- read.delim(PAIR_FILE, colClasses = c(Clone1 = "character", Clone2 = "character"))
+cells <- read.delim(CELL_FILE, colClasses = c(clone_id = "character"))
+cc    <- read.delim(CELLCOUNT_FILE, colClasses = c(Original_clone_id = "character",
+                                                   Merged_clone_id   = "character"))
+if (!"Classification" %in% names(pairs)) stop("PAIR_FILE is not the cluster-pair table")
+if (!"filter" %in% names(cells))         stop("CELL_FILE is not the per-cell table")
 
+## merged lineage of each original cluster (a fully removed lineage keeps its own ID)
+cc$lineage <- ifelse(is.na(cc$Merged_clone_id), cc$Original_clone_id, cc$Merged_clone_id)
+lin_of     <- setNames(cc$lineage, cc$Original_clone_id)
 
+## lineage colors: ggplot's defaults in alphabetical order, the same as the trees above
+lineages <- sort(unique(cc$lineage))
+LIN_COL  <- setNames(scales::hue_pal()(length(lineages)), lineages)
+
+fmt <- function(v) ifelse(abs(v) < 0.05, "0.0", sprintf("%.1f", v))   # avoid "-0.0"
+
+##Delta-D heatmap
+ord <- cc$Original_clone_id[order(cc$lineage, as.numeric(cc$Original_clone_id))]
+n   <- length(ord)
+
+both <- rbind(data.frame(a = pairs$Clone1, b = pairs$Clone2, d = pairs$Difference, cls = pairs$Classification),
+              data.frame(a = pairs$Clone2, b = pairs$Clone1, d = pairs$Difference, cls = pairs$Classification))
+both$a <- factor(both$a, levels = rev(ord))      # rows, top to bottom
+both$b <- factor(both$b, levels = ord)           # columns, left to right
+
+boxes <- do.call(rbind, lapply(unique(cc$lineage[match(ord, cc$Original_clone_id)]), function(L) {
+  idx <- which(lin_of[ord] == L)
+  data.frame(lineage = L, xmin = min(idx) - 0.5, xmax = max(idx) + 0.5,
+             ymin = n - max(idx) + 0.5, ymax = n - min(idx) + 1.5)
+}))
+
+p1 <- ggplot(both, aes(x = b, y = a, fill = cls)) +
+  geom_tile(color = "white", linewidth = 0.4) +
+  geom_text(aes(label = fmt(d), color = cls), size = 1.8) +
+  geom_rect(data = boxes, inherit.aes = FALSE,
+            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = NA, color = "black", linewidth = 0.6) +
+  annotate("text", x = (boxes$xmin + boxes$xmax) / 2, y = n + 1.4, label = boxes$lineage,
+           size = 2.3, fontface = "bold") +
+  scale_fill_manual(values = c("Overlapping" = C_OV, "Weak overlap" = C_WK, "Separated" = C_SEP),
+                    breaks = c("Overlapping", "Weak overlap", "Separated"),
+                    labels = c("Overlapping (ΔD < 1)", "Weak (1 ≤ ΔD ≤ 2)", "Separated (ΔD > 2)"),
+                    name = NULL) +
+  scale_color_manual(values = c("Overlapping" = "white", "Weak overlap" = "grey15", "Separated" = "grey30"),
+                     guide = "none") +
+  scale_x_discrete(position = "top") +
+  coord_equal(clip = "off") +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 7) +
+  theme(panel.grid = element_blank(), legend.position = "bottom",
+        plot.margin = margin(15, 5, 5, 5))
+
+ggsave(paste0(Tree, "DeltaD_heatmap.png"), p1, width = 3.2, height = 3.4, dpi = 350, bg = "white")
+
+##Overlap network
+## edges: overlapping (solid) and weak (dashed); separated pairs are not drawn
+e <- pairs[pairs$Classification %in% c("Overlapping", "Weak overlap"), ]
+g <- graph_from_data_frame(e[, c("Clone1", "Clone2", "Difference", "Classification")],
+                           directed = FALSE, vertices = data.frame(name = ord))
+
+## lineages = connected components using OVERLAPPING edges only (same rule as the merge above)
+g_ov  <- delete_edges(g, E(g)[E(g)$Classification != "Overlapping"])
+comp  <- components(g_ov)$membership
+grp   <- split(names(comp), comp)
+grp_L <- sapply(grp, function(v) lin_of[v[1]])           # lineage name of each group
+
+ov <- E(g)$Classification == "Overlapping"
+set.seed(1)
+lay <- layout_with_fr(g)
+
+png(paste0(Tree, "Overlap_network.png"), width = 4.5, height = 3.6, units = "in", res = 350)
+par(mar = c(2.5, 0.5, 0.5, 0.5))
+plot(g, layout = lay,
+     vertex.color = "white", vertex.frame.color = LIN_COL[lin_of[V(g)$name]],
+     vertex.size = 16, vertex.label.cex = 0.8, vertex.label.color = "black",
+     edge.color = ifelse(ov, C_OV, C_WK), edge.lty = ifelse(ov, 1, 2), edge.width = 2,
+     edge.label = fmt(E(g)$Difference), edge.label.cex = 0.55, edge.label.color = "grey20",
+     mark.groups = grp, mark.col = scales::alpha(LIN_COL[grp_L], 0.15),
+     mark.border = LIN_COL[grp_L])
+legend("bottom", horiz = TRUE, bty = "n", cex = 0.6, inset = -0.08, xpd = TRUE,
+       lty = c(1, 2), lwd = 2, col = c(C_OV, C_WK),
+       legend = c("Overlapping (ΔD < 1): merged", "Weak (1 ≤ ΔD ≤ 2): not an edge"))
+dev.off()
 
