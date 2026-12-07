@@ -3,7 +3,7 @@ library(ggtree)
 library(phangorn)
 library(igraph)
 
-#for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15;do Rscript ConcorTest_clean1.r Tree="/home/esl/Desktop/scRNAphyloData/Final/AML1per/LE${i}.all-cell-types.iqtree.tree" CloID="/home/esl/Desktop/scRNAphyloData/Final/AML1per/Initial/LE${i}/LE${i}/initial/clusters.tsv.gz"; done
+#for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15;do Rscript ConcorTest.r Tree="/home/esl/Desktop/scRNAphyloData/Final/AML1per/LE${i}.all-cell-types.iqtree.tree" CloID="/home/esl/Desktop/scRNAphyloData/Final/AML1per/Initial/LE${i}/LE${i}/initial/clusters.tsv.gz"; done
 ##########
 test_pair <- function(clone_A,clone_B,states,D,N_PERM) {
     keep <- states %in% c(clone_A, clone_B)
