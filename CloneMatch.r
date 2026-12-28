@@ -13,10 +13,6 @@
 #less LE1_clonematch_log.txt          # scroll through the whole thing (q to quit)
 
 
-###Header: purpose, inputs 
-#to find the phylogeny annotation that matches both clustering- and cell phylogeny-based annotation
-
-
 #### Libraries
 library(ggtree)
 library(ggplot2)
